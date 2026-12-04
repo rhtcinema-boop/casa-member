@@ -52,6 +52,15 @@
   <h2>履歴</h2>
   <div class="panel" id="hist"></div>
 </div></div>
+
+<h2>店全体（見るだけ）</h2>
+<div class="row seg" id="seg">
+  <button class="ghost on" data-t="today">今日</button>
+  <button class="ghost" data-t="all">全部</button>
+  <button class="ghost" data-t="mem">会員</button>
+</div>
+<div class="sum" id="allSum" hidden></div>
+<div class="panel" id="allList"><div class="empty">合言葉を入れると表示されます</div></div>
 <div class="toast" id="toast"></div>
 
 <script>var CASA_STORE = "sapporo";</script>
@@ -74,6 +83,44 @@ function toast(msg, kind) {
 }
 function call(req) { req.pass = $('pass').value; req.staff = $('staff').value.trim(); return casaApi(req); }
 
+function histRow(x, withName) {
+  var d = new Date(x.at), a = Number(x.amount);
+  var when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  var val = x.type === '預かり' || x.type === '払い出し' || x.type === 'Bounty' ? '<b class="' + (a > 0 ? 'plus' : 'minus') + '">' + (a > 0 ? '+' : '−') + num(Math.abs(a)) + '</b>' : '';
+  var body = withName
+    ? esc(x.name || 'ゲスト') + '<i>' + esc(x.no) + '</i><small>' + esc(x.type) + (x.note ? '　' + esc(x.note) : '') + '</small>'
+    : esc(x.type) + (x.note ? '<small>' + esc(x.note) + '</small>' : '');
+  return '<div class="h"><span class="when">' + when + '</span><span class="ty">' + body + '</span>' + val + '<span class="by">' + esc(x.staff) + '</span></div>';
+}
+
+// 店全体（見るだけ）。今日／全部の履歴と、会員の一覧。ここからは何も書き換えない。
+var all = null, allTab = 'today';
+function sameDay(at) { var d = new Date(at), n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); }
+function drawAll() {
+  [].forEach.call($('seg').children, function (b) { b.classList.toggle('on', b.dataset.t === allTab); });
+  if (!all) return;
+  var sum = $('allSum'), box = $('allList');
+  sum.hidden = allTab !== 'today';
+  if (allTab === 'mem') {
+    box.innerHTML = all.members.length ? all.members.map(function (m) {
+      return '<div class="h m"><span class="when">No. ' + esc(m.no) + '</span><span class="ty">' + esc(m.name) + '</span><span class="num2">' + num(m.chips) + '<small>チップ</small></span><span class="num2">' + num(m.bounty) + '<small>Bounty</small></span></div>';
+    }).join('') : '<div class="empty">まだ会員がいません</div>';
+    return;
+  }
+  var list = allTab === 'today' ? all.log.filter(function (x) { return sameDay(x.at); }) : all.log;
+  if (allTab === 'today') {
+    var inn = 0, out = 0, bo = 0;
+    list.forEach(function (x) { var a = Number(x.amount) || 0; if (x.type === '預かり') inn += a; if (x.type === '払い出し') out += -a; if (x.type === 'Bounty') bo += a; });
+    sum.innerHTML = '<div><span>預かり</span><b class="plus">+' + num(inn) + '</b></div><div><span>払い出し</span><b class="minus">−' + num(out) + '</b></div><div><span>Bounty</span><b>' + (bo > 0 ? '+' : bo < 0 ? '−' : '') + num(Math.abs(bo)) + '</b></div>';
+  }
+  box.innerHTML = list.length ? list.map(function (x) { return histRow(x, true); }).join('') : '<div class="empty">' + (allTab === 'today' ? '今日の記録はまだありません' : 'まだ履歴がありません') + '</div>';
+}
+async function loadAll(quiet) {
+  if (!$('pass').value) return;
+  try { all = await casaApi({ op: 'overview', pass: $('pass').value }); drawAll(); }
+  catch (err) { if (!quiet) toast(err.message, 'ng'); }
+}
+
 function render(v) {
   cur = v; $('member').hidden = false;
   $('name').textContent = v.name || 'ゲスト'; $('no').textContent = 'No. ' + v.no;
@@ -83,12 +130,7 @@ function render(v) {
   $('stamps').textContent = v.stamps + ' / ' + v.goal;
   $('rw').textContent = v.rewards.length;
   $('histCol').hidden = false;
-  $('hist').innerHTML = (v.history || []).length ? v.history.map(function (x) {
-    var d = new Date(x.at), a = Number(x.amount);
-    var when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-    var val = x.type === '預かり' || x.type === '払い出し' || x.type === 'Bounty' ? '<b class="' + (a > 0 ? 'plus' : 'minus') + '">' + (a > 0 ? '+' : '−') + num(Math.abs(a)) + '</b>' : '';
-    return '<div class="h"><span class="when">' + when + '</span><span class="ty">' + esc(x.type) + (x.note ? '<small>' + esc(x.note) + '</small>' : '') + '</span>' + val + '<span class="by">' + esc(x.staff) + '</span></div>';
-  }).join('') : '<div class="empty">まだ履歴がありません</div>';
+  $('hist').innerHTML = (v.history || []).length ? v.history.map(function (x) { return histRow(x, false); }).join('') : '<div class="empty">まだ履歴がありません</div>';
   $('stamp').disabled = v.stampedToday;
   $('stamp').textContent = v.stampedToday ? '今日は押印済み' : 'スタンプを押す';
 }
@@ -96,6 +138,7 @@ async function run(req, okMsg) {
   if (!$('staff').value.trim()) { toast('名前を入れてください', 'ng'); return; }
   try { var v = await call(req); render(v); if (okMsg) toast(typeof okMsg === 'function' ? okMsg(v) : okMsg, 'ok'); return v; }
   catch (err) { toast(err.message, 'ng'); }
+  finally { loadAll(true); }
 }
 function openNo(no) { $('noIn').value = String(no).replace(/[^0-9]/g, ''); return run({ op: 'staffGet', no: no }); }
 
@@ -114,6 +157,10 @@ $('bPlus').onclick = function () { run({ op: 'bounty', no: cur.no, amount: 1 }, 
 $('bMinus').onclick = function () { if (confirm('Ring Bounty −1\n' + (cur.name || 'ゲスト') + '（No. ' + cur.no + '）')) run({ op: 'bounty', no: cur.no, amount: -1 }, '記録しました'); };
 $('in').onclick = function () { chip(1); };
 $('outB').onclick = function () { chip(-1); };
+
+[].forEach.call($('seg').children, function (b) { b.onclick = function () { allTab = b.dataset.t; drawAll(); loadAll(); }; });
+$('pass').addEventListener('change', function () { loadAll(); });
+loadAll(true);
 
 // 会員証のQRをカメラで読む
 function stopScan() {
