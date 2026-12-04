@@ -137,5 +137,14 @@ $('scan').onclick = async function () {
   })();
 };
 </script>
+<script>
+// iPad では、決めた幅（縦 520px・横 860px）で組んだ画面を、横いっぱいまで拡大する（2026-12-04 オーナー「画面いっぱいに出る設定で」）。スマホはそのまま
+function fitStaff() {
+  var w = document.documentElement.clientWidth, h = window.innerHeight;
+  var z = w < 760 ? 1 : w / (h > w ? 520 : 860);
+  document.body.style.zoom = String(Math.round(z * 100) / 100);
+}
+fitStaff(); addEventListener('resize', fitStaff); addEventListener('orientationchange', function () { setTimeout(fitStaff, 200); });
+</script>
 </body>
 </html>
