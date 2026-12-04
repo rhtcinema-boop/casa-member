@@ -76,6 +76,15 @@ function doPost(e) {
         }
         return out;
       },
+      recent: function (n) { // 店全体の履歴を新しい順に n 件
+        var v = sheet_('log').getDataRange().getValues(), out = [];
+        for (var i = v.length - 1; i >= 1 && out.length < n; i--) {
+          var o = {};
+          for (var c = 0; c < COLS.log.length; c++) o[COLS.log[c]] = v[i][c] instanceof Date ? v[i][c].toISOString() : v[i][c];
+          out.push(o);
+        }
+        return out;
+      },
       log: function (x) { sheet_('log').appendRow(COLS.log.map(function (c) { return x[c] == null ? '' : x[c]; })); }
     };
     return json_({ ok: true, data: casaHandle(req, db, ctx) });
@@ -219,6 +228,18 @@ function casaHandle(req, db, ctx) {
       db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: 'スタンプ', amount: 1, note: got.join('、') });
       out = staffView(m); out.got = got;
       return out;
+
+    case 'overview': // スタッフ：店全体を見るだけ（会員の一覧と、新しい順の履歴。書き換えはしない）
+      needStaff();
+      var nm = {};
+      for (var o1 = 0; o1 < d.members.length; o1++) nm[Number(d.members[o1].no)] = d.members[o1].name || 'ゲスト';
+      return {
+        members: d.members.map(function (x) { return { no: Number(x.no), name: x.name || 'ゲスト', chips: Number(x.chips) || 0, bounty: Number(x.bounty) || 0 }; })
+          .sort(function (a, b) { return a.no - b.no; }),
+        log: (db.recent ? db.recent(300) : []).map(function (x) {
+          return { at: x.at, staff: x.staff, no: Number(x.no), name: nm[Number(x.no)] || '', type: x.type, amount: x.amount, note: x.note };
+        })
+      };
 
     case 'present': // スタッフ：いま在店中の人
       needStaff();
