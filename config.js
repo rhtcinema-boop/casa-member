@@ -50,6 +50,7 @@ async function casaApi(req) {
     save: function (d) { localStorage.setItem(KEY, JSON.stringify(d)); },
     log: function (x) { var l = db.all(); l.push(x); localStorage.setItem(KEY + 'Log', JSON.stringify(l)); },
     all: function () { try { return JSON.parse(localStorage.getItem(KEY + 'Log')) || []; } catch (e) { return []; } },
+    recent: function (n) { return db.all().reverse().slice(0, n); },
     history: function (no, n) { return db.all().filter(function (x) { return Number(x.no) === Number(no); }).reverse().slice(0, n); }
   };
   if (!localStorage.getItem(KEY)) { // 試し用の見本データ（名前は作り物）
