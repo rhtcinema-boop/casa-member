@@ -57,8 +57,11 @@
 var cur = null, stream = null;
 var $ = function (id) { return document.getElementById(id); };
 ['staff', 'pass'].forEach(function (k) {
-  try { $(k).value = localStorage.getItem('casaStaff_' + k) || ''; } catch (e) {}
-  $(k).addEventListener('change', function () { try { localStorage.setItem('casaStaff_' + k, $(k).value); } catch (e) {} });
+  var ck = (document.cookie.match(new RegExp('(?:^|; )casaStaff_' + k + '=([^;]*)')) || [])[1];
+  try { $(k).value = localStorage.getItem('casaStaff_' + k) || (ck ? decodeURIComponent(ck) : ''); } catch (e) { $(k).value = ck ? decodeURIComponent(ck) : ''; }
+  // 打つたびに覚える（change だけだと、打ってすぐ閉じた時に残らない）。保存できない端末のために cookie にも控える
+  var save = function () { var v = $(k).value; try { localStorage.setItem('casaStaff_' + k, v); } catch (e) {} try { document.cookie = 'casaStaff_' + k + '=' + encodeURIComponent(v) + ';max-age=31536000;path=/;SameSite=Lax'; } catch (e) {} };
+  $(k).addEventListener('input', save); $(k).addEventListener('change', save);
 });
 
 function toast(msg, kind) {
