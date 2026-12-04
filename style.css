@@ -137,3 +137,8 @@ video { width:100%; border-radius:14px; background:#000; display:none; }
 /* 受付は iPad で画面の横いっぱいに広げる（倍率は staff.html の fitStaff が幅から決める）。縦向きは1列、横向きは2列 */
 @media (min-width:760px) { body.staff { max-width:none; } }
 @media (min-width:760px) and (orientation:portrait) { body.staff .cols { grid-template-columns:1fr; } }
+
+/* ログイン後の小さな帯 */
+.mebar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 4px 0; color:var(--sub); font-size:14px; }
+.mebar b { color:var(--text); }
+.mebar button { padding:8px 14px; }
