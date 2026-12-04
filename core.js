@@ -16,7 +16,8 @@ var CASA_RULES = {
 // req: {op, ...} / db: {load(), save(data), log(entry), history(no, n)} / ctx: {now, today, userId, name, isStaff}
 function casaHandle(req, db, ctx) {
   var d = db.load(); // {members: [], rewards: [], visits: []}
-  d.visits = d.visits || [];
+  // 来店の記録は、使う操作（在店・来店・退店）の時だけ読む。会員証や預かりでは触らない。
+  function vis() { if (!d.visits) d.visits = db.visits ? db.visits() : []; return d.visits; }
 
   function byUser(id) {
     for (var i = 0; i < d.members.length; i++) if (String(d.members[i].userId) === String(id)) return d.members[i];
@@ -58,8 +59,8 @@ function casaHandle(req, db, ctx) {
   function staffView(m) { var o = view(m); o.phone = String(m.phone || ''); o.history = db.history(m.no, 30); return o; }
   function presentList() { // 在店中の人（来店の古い順）
     var out = [];
-    for (var i = 0; i < d.visits.length; i++) {
-      var v = d.visits[i]; if (v.outAt) continue;
+    for (var i = 0; i < vis().length; i++) {
+      var v = vis()[i]; if (v.outAt) continue;
       var mm = byNo(v.no);
       out.push({ id: String(v.id), no: Number(v.no), name: mm ? (mm.name || 'ゲスト') : '?', kind: v.kind, inAt: v.inAt, chips: mm ? Number(mm.chips) || 0 : 0 });
     }
@@ -129,6 +130,18 @@ function casaHandle(req, db, ctx) {
       out = staffView(m); out.got = got;
       return out;
 
+    case 'overview': // スタッフ：店全体を見るだけ（会員の一覧と、新しい順の履歴。書き換えはしない）
+      needStaff();
+      var nm = {};
+      for (var o1 = 0; o1 < d.members.length; o1++) nm[Number(d.members[o1].no)] = d.members[o1].name || 'ゲスト';
+      return {
+        members: d.members.map(function (x) { return { no: Number(x.no), name: x.name || 'ゲスト', chips: Number(x.chips) || 0, bounty: Number(x.bounty) || 0 }; })
+          .sort(function (a, b) { return a.no - b.no; }),
+        log: (db.recent ? db.recent(300) : []).map(function (x) {
+          return { at: x.at, staff: x.staff, no: Number(x.no), name: nm[Number(x.no)] || '', type: x.type, amount: x.amount, note: x.note };
+        })
+      };
+
     case 'present': // スタッフ：いま在店中の人
       needStaff();
       return { present: presentList() };
@@ -136,8 +149,8 @@ function casaHandle(req, db, ctx) {
     case 'arrive': // スタッフ：来店（リング／トナメ）
       needStaff();
       m = needMember(byNo(req.no));
-      for (var p = 0; p < d.visits.length; p++) if (Number(d.visits[p].no) === Number(m.no) && !d.visits[p].outAt) throw new Error('この方はもう在店中です');
-      d.visits.push({ id: 'v' + Date.now(), no: m.no, kind: 'アミューズリング', // この LINE はアミューズリング専用。ゲームの選択はない（2026-11-24 オーナー）
+      for (var p = 0; p < vis().length; p++) if (Number(vis()[p].no) === Number(m.no) && !vis()[p].outAt) throw new Error('この方はもう在店中です');
+      vis().push({ id: 'v' + Date.now(), no: m.no, kind: 'アミューズリング', // この LINE はアミューズリング専用。ゲームの選択はない（2026-11-24 オーナー）
         inAt: ctx.now, outAt: '', buyin: '', out: '', bounty: '', staff: req.staff || '' });
       m.visits = (Number(m.visits) || 0) + 1;
       db.save(d);
@@ -147,7 +160,7 @@ function casaHandle(req, db, ctx) {
     case 'leave': // スタッフ：退店（総イン・アウト・バウンティ）
       needStaff();
       var vt = null;
-      for (var q2 = 0; q2 < d.visits.length; q2++) if (String(d.visits[q2].id) === String(req.visitId)) vt = d.visits[q2];
+      for (var q2 = 0; q2 < vis().length; q2++) if (String(vis()[q2].id) === String(req.visitId)) vt = vis()[q2];
       if (!vt || vt.outAt) throw new Error('在店中の記録が見つかりません');
       m = needMember(byNo(vt.no));
       var bi = Math.round(Number(req.buyin) || 0), ou = Math.round(Number(req.out) || 0), bo = Math.round(Number(req.bounty) || 0);
