@@ -69,11 +69,16 @@
 <script>
 var cur = null, stream = null;
 var $ = function (id) { return document.getElementById(id); };
+// 名前・合言葉の cookie は、このアプリ（/casa-member/）の中だけに置く。前は path=/ で、同じ住所のほかのアプリにも送られていた（2026-12-05 補強）
+var CK_PATH = (location.pathname.match(/^\/casa-member\//) || ['/'])[0];
+function ckSet(name, v, age) { try { document.cookie = name + '=' + encodeURIComponent(v) + ';max-age=' + age + ';path=' + CK_PATH + ';SameSite=Lax'; if (CK_PATH !== '/') document.cookie = name + '=;max-age=0;path=/;SameSite=Lax'; } catch (e) {} }
+// 前の版が path=/ に置いた控えを、このアプリの中へ移す（ログインしたままにする）
+['casaStaff_staff', 'casaStaff_pass', 'casaStaff_ok'].forEach(function (n) { try { var m = document.cookie.match(new RegExp('(?:^|; )' + n + '=([^;]*)')); if (m && CK_PATH !== '/') ckSet(n, decodeURIComponent(m[1]), 31536000); } catch (e) {} });
 ['staff', 'pass'].forEach(function (k) {
   var ck = (document.cookie.match(new RegExp('(?:^|; )casaStaff_' + k + '=([^;]*)')) || [])[1];
   try { $(k).value = localStorage.getItem('casaStaff_' + k) || (ck ? decodeURIComponent(ck) : ''); } catch (e) { $(k).value = ck ? decodeURIComponent(ck) : ''; }
   // 打つたびに覚える（change だけだと、打ってすぐ閉じた時に残らない）。保存できない端末のために cookie にも控える
-  var save = function () { var v = $(k).value; try { localStorage.setItem('casaStaff_' + k, v); } catch (e) {} try { document.cookie = 'casaStaff_' + k + '=' + encodeURIComponent(v) + ';max-age=31536000;path=/;SameSite=Lax'; } catch (e) {} };
+  var save = function () { var v = $(k).value; try { localStorage.setItem('casaStaff_' + k, v); } catch (e) {} ckSet('casaStaff_' + k, v, 31536000); };
   $(k).addEventListener('input', save); $(k).addEventListener('change', save);
 });
 
@@ -195,7 +200,7 @@ $('scan').onclick = async function () {
 (function () {
   var K = 'casaStaff_ok';
   function get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
-  function set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} try { document.cookie = k + '=' + encodeURIComponent(v || '') + ';max-age=' + (v ? 31536000 : 0) + ';path=/;SameSite=Lax'; } catch (e) {} }
+  function set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} ckSet(k, v || '', v ? 31536000 : 0); }
   function ck(k) { var m = document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; }
   function draw() {
     var ok = (get(K) || ck(K)) === '1' && $('staff').value.trim() && $('pass').value;
