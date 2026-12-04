@@ -8,11 +8,15 @@
 </head>
 <body class="staff">
 <div class="cols"><div>
+<div id="loginBox">
 <h2>スタッフ</h2>
 <div class="panel row">
   <input id="staff" placeholder="名前" autocomplete="off">
   <input id="pass" placeholder="合言葉" type="password" inputmode="numeric" autocomplete="off">
+  <button class="gold" id="loginBtn" style="flex:none;padding:0 22px">ログイン</button>
 </div>
+</div>
+<div id="meBar" class="mebar" hidden><span>スタッフ <b id="meName"></b></span><button class="ghost" id="logoutBtn">ログアウト</button></div>
 
 <h2>会員を開く</h2>
 <div class="panel stack">
@@ -137,6 +141,35 @@ $('scan').onclick = async function () {
     requestAnimationFrame(tick);
   })();
 };
+</script>
+<script>
+// 一度ログインしたら、この端末では名前と合言葉の欄を出さずに使う（2026-12-04 オーナー「一回ログインしたら使えるように」）。
+// 合言葉が変わって通らなくなった時だけ、ログインに戻す
+(function () {
+  var K = 'casaStaff_ok';
+  function get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} try { document.cookie = k + '=' + encodeURIComponent(v || '') + ';max-age=' + (v ? 31536000 : 0) + ';path=/;SameSite=Lax'; } catch (e) {} }
+  function ck(k) { var m = document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; }
+  function draw() {
+    var ok = (get(K) || ck(K)) === '1' && $('staff').value.trim() && $('pass').value;
+    $('loginBox').hidden = !!ok; $('meBar').hidden = !ok; $('meName').textContent = $('staff').value.trim();
+  }
+  $('loginBtn').onclick = async function () {
+    if (!$('staff').value.trim()) { toast('名前を入れてください', 'ng'); return; }
+    if (!$('pass').value) { toast('合言葉を入れてください', 'ng'); return; }
+    $('loginBtn').disabled = true;
+    try { await casaApi({ op: 'staffGet', no: 0, pass: $('pass').value }); ok(); }
+    catch (e) { if (/合言葉/.test(e.message)) toast(e.message, 'ng'); else ok(); }
+    $('loginBtn').disabled = false;
+    function ok() { $('staff').dispatchEvent(new Event('input')); $('pass').dispatchEvent(new Event('input')); set(K, '1'); draw(); toast('ログインしました', 'ok'); }
+  };
+  $('pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('loginBtn').click(); });
+  $('logoutBtn').onclick = function () { set(K, ''); $('pass').value = ''; $('pass').dispatchEvent(new Event('input')); draw(); };
+  // 合言葉が違うと言われたら、ログインに戻す
+  var api = casaApi;
+  casaApi = function (req) { return api(req).catch(function (e) { if (/合言葉/.test(e.message) && $('loginBox').hidden) { set(K, ''); draw(); } throw e; }); };
+  draw();
+})();
 </script>
 <script>
 // iPad では、決めた幅（縦 520px・横 860px）で組んだ画面を、横いっぱいまで拡大する（2026-12-04 オーナー「画面いっぱいに出る設定で」）。スマホはそのまま
