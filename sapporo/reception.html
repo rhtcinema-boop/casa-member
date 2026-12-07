@@ -54,6 +54,7 @@ video { width:100%; border-radius:12px; background:#000; display:none; margin-to
 .kp { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
 .kp button { background:var(--key); border:1px solid var(--keyB); border-radius:12px; font-size:24px; font-weight:800; height:58px; }
 .kp button.f { font-size:16px; background:#f3e6c4; }
+.kp button.hit { filter:brightness(.88); }
 
 .why { color:var(--sub); font-size:14px; text-align:center; margin-top:8px; min-height:20px; }
 
@@ -330,6 +331,18 @@ function keypad(box, onKey, act) {
   a.onclick = function () { onKey(a.textContent); }; box.appendChild(a);
   return a;
 }
+
+/* キーボードでも入れられる（数字・Backspace＝←・Esc／Delete＝クリア・Enter／Tab＝次へ） */
+document.addEventListener('keydown', function (e) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if ($('setSheet').classList.contains('show') || /INPUT|TEXTAREA/.test((document.activeElement || {}).tagName)) return;
+  var box = !$('vIn').hidden ? $('kpNo') : (!$('vOut').hidden && sel) ? $('kpOut') : null; if (!box) return;
+  var k = /^[0-9]$/.test(e.key) ? e.key : e.key === 'Backspace' ? '←' : (e.key === 'Escape' || e.key === 'Delete') ? 'クリア' : (e.key === 'Enter' || e.key === 'Tab') ? 'act' : '';
+  if (!k) return;
+  e.preventDefault();
+  var b = [].filter.call(box.children, function (x) { return k === 'act' ? x.style.gridColumn : x.textContent === k; })[0];
+  if (b) { b.click(); b.classList.add('hit'); setTimeout(function () { b.classList.remove('hit'); }, 120); }
+});
 
 drawCount(); refresh();
 setInterval(function () { if (!$('vOut').hidden && !sel) refresh(); }, 30000);
