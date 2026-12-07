@@ -16,7 +16,7 @@
   </div>
 
   <h2 class="sec-card">預入チップ</h2>
-  <div class="panel chips sec-card"><span>残り</span><b id="chips">0</b></div>
+  <div class="panel chips sec-card"><span id="chipsLabel">残り</span><b id="chips">0</b></div>
 
   <h2>RING BOUNTY</h2>
   <div class="panel chips"><span id="myRank"></span><span class="unit"><b id="bounty">0</b><small>BOUNTY</small></span></div>
@@ -78,6 +78,7 @@ function render(v) {
   $('name').textContent = v.name || 'ゲスト';
   $('no').textContent = 'No. ' + v.no;
   $('chips').textContent = num(v.chips);
+  $('chipsLabel').textContent = v.staffShared ? 'スタッフ共通の残り' : '残り';
   $('bounty').textContent = num(v.bounty);
   $('myRank').textContent = v.myRank ? v.myRank + ' 位' : '';
   var CROWN = '<svg class="crown" viewBox="0 0 48 34" aria-hidden="true"><path d="M4 30h40l3-22-12 9L24 2 13 17 1 8z"/></svg>';
