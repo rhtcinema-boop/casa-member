@@ -5,7 +5,7 @@
 var SHEET_ID = '1aAsmATpkrmPJwPaqIIisadBB3bN8aKENKeIvLp1gLBQ';
 
 var COLS = {
-  members: ['userId', 'no', 'name', 'chips', 'stamps', 'visits', 'lastStamp', 'createdAt', 'phone', 'bounty'],
+  members: ['userId', 'no', 'name', 'chips', 'stamps', 'visits', 'lastStamp', 'createdAt', 'phone', 'bounty', 'staff'],
   rewards: ['id', 'userId', 'title', 'issuedAt', 'usedAt'],
   log: ['at', 'staff', 'no', 'type', 'amount', 'note'],
   visits: ['id', 'no', 'kind', 'inAt', 'outAt', 'buyin', 'out', 'bounty', 'staff'],
@@ -86,6 +86,13 @@ function doPost(e) {
         }
         return out;
       },
+      // スタッフ共通のチップ残高は settings の STAFF_POOL（札幌は STAFF_POOL_sapporo）。空なら最初の数
+      pool: function () { return set.hasOwnProperty('STAFF_POOL' + SUFFIX) ? set['STAFF_POOL' + SUFFIX] : ''; },
+      setPool: function (n) {
+        var key = 'STAFF_POOL' + SUFFIX, sh = sheet_('settings'), v = sh.getDataRange().getValues();
+        for (var i = 1; i < v.length; i++) if (String(v[i][0]) === key) { sh.getRange(i + 1, 2).setValue(n); set[key] = String(n); return; }
+        sh.appendRow([key, n]); set[key] = String(n);
+      },
       log: function (x) { sheet_('log').appendRow(COLS.log.map(function (c) { return x[c] == null ? '' : x[c]; })); }
     };
     return json_({ ok: true, data: casaHandle(req, db, ctx) });
@@ -105,6 +112,8 @@ function setup() { ['members', 'rewards', 'log', 'settings'].forEach(sheet_); Ur
 var CASA_RULES = {
   // 退店の時に、預入チップを「アウト − 総イン」だけ増減させる（2026-11-24 オーナー指定）
   chipOnLeave: true,
+  // スタッフは全員で1つのチップ残高を使う。最初（と戻した時）の残高（2026-12-08 オーナー「スタッフ全員で 50,000 点使用まで」）
+  staffPoolStart: 50000,
   goal: 10, // スタンプ何個で1枚たまるか
   // 何個目で特典が出るか（2026-11-22 オーナー指定）
   milestones: [
@@ -129,6 +138,23 @@ function casaHandle(req, db, ctx) {
     for (var i = 0; i < d.members.length; i++) if (Number(d.members[i].no) === n) return d.members[i];
     return null;
   }
+  // スタッフ共通のチップ。スタッフ（members の staff 列が 1）の預かり・払い出し・退店は、本人ではなくここを増減させる
+  function isStaffM(x) { return !!x && String(x.staff) === '1'; }
+  function pool() { var p = db.pool ? db.pool() : ''; return p === '' || p == null ? CASA_RULES.staffPoolStart : Number(p) || 0; }
+  function chipsOf(x) { return isStaffM(x) ? pool() : Number(x.chips) || 0; }
+  function addChips(x, a) { // 足りなければ止める。新しい残りを返す
+    var now = chipsOf(x), nx = now + a;
+    if (nx < 0) throw new Error((isStaffM(x) ? 'スタッフ共通の残りが足りません（残り ' : '残りが足りません（残り ') + now + '）');
+    if (isStaffM(x)) db.setPool(nx); else x.chips = nx;
+    return nx;
+  }
+  function staffBoard() {
+    return {
+      pool: pool(), start: CASA_RULES.staffPoolStart,
+      staff: d.members.filter(isStaffM).map(function (x) { return { no: Number(x.no), name: x.name || 'ゲスト', bounty: Number(x.bounty) || 0 }; })
+        .sort(function (a, b) { return a.no - b.no; })
+    };
+  }
   function view(m) {
     var open = [];
     for (var i = 0; i < d.rewards.length; i++) {
@@ -150,7 +176,7 @@ function casaHandle(req, db, ctx) {
     var moves = db.history(m.no, 60).filter(function (x) { return x.type === '預かり' || x.type === '払い出し' || (x.type === '退店' && CASA_RULES.chipOnLeave); }).slice(0, 20)
       .map(function (x) { return { at: x.at, type: x.type, amount: Number(x.amount), note: x.note }; });
     return {
-      no: Number(m.no), name: m.name, chips: Number(m.chips) || 0,
+      no: Number(m.no), name: m.name, chips: chipsOf(m), staffShared: isStaffM(m),
       bounty: Number(m.bounty) || 0, myRank: myRank, ranking: top, moves: moves,
       stamps: Number(m.stamps) || 0, visits: Number(m.visits) || 0,
       stampedToday: String(m.lastStamp) === ctx.today,
@@ -163,7 +189,7 @@ function casaHandle(req, db, ctx) {
     for (var i = 0; i < vis().length; i++) {
       var v = vis()[i]; if (v.outAt) continue;
       var mm = byNo(v.no);
-      out.push({ id: String(v.id), no: Number(v.no), name: mm ? (mm.name || 'ゲスト') : '?', kind: v.kind, inAt: v.inAt, chips: mm ? Number(mm.chips) || 0 : 0 });
+      out.push({ id: String(v.id), no: Number(v.no), name: mm ? (mm.name || 'ゲスト') : '?', kind: v.kind, inAt: v.inAt, chips: mm ? chipsOf(mm) : 0, staffShared: isStaffM(mm) });
     }
     return out.sort(function (a, b) { return String(a.inAt) < String(b.inAt) ? -1 : 1; });
   }
@@ -236,7 +262,7 @@ function casaHandle(req, db, ctx) {
       var nm = {};
       for (var o1 = 0; o1 < d.members.length; o1++) nm[Number(d.members[o1].no)] = d.members[o1].name || 'ゲスト';
       return {
-        members: d.members.map(function (x) { return { no: Number(x.no), name: x.name || 'ゲスト', chips: Number(x.chips) || 0, bounty: Number(x.bounty) || 0 }; })
+        members: d.members.map(function (x) { return { no: Number(x.no), name: x.name || 'ゲスト', chips: chipsOf(x), bounty: Number(x.bounty) || 0, staffShared: isStaffM(x) }; })
           .sort(function (a, b) { return a.no - b.no; }),
         log: (db.recent ? db.recent(300) : []).map(function (x) {
           return { at: x.at, staff: x.staff, no: Number(x.no), name: nm[Number(x.no)] || '', type: x.type, amount: x.amount, note: x.note };
@@ -268,25 +294,19 @@ function casaHandle(req, db, ctx) {
       if (bi < 0 || ou < 0 || bo < 0) throw new Error('数を確かめてください');
       vt.outAt = ctx.now; vt.buyin = bi; vt.out = ou; vt.bounty = bo; vt.staff = req.staff || vt.staff;
       if (bo) m.bounty = (Number(m.bounty) || 0) + bo;
-      if (CASA_RULES.chipOnLeave) {
-        var nc = (Number(m.chips) || 0) + ou - bi;
-        if (nc < 0) throw new Error('預入チップが足りません（残り ' + (Number(m.chips) || 0) + '）');
-        m.chips = nc;
-      }
+      if (CASA_RULES.chipOnLeave) addChips(m, ou - bi);
       db.save(d);
-      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: '退店', amount: ou - bi, note: 'IN ' + bi + ' / OUT ' + ou + ' / Bounty ' + bo + (CASA_RULES.chipOnLeave ? ' / 残り ' + m.chips : '') });
-      return { present: presentList(), name: m.name, no: Number(m.no), bounty: Number(m.bounty) || 0, chips: Number(m.chips) || 0 };
+      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: '退店', amount: ou - bi, note: 'IN ' + bi + ' / OUT ' + ou + ' / Bounty ' + bo + (CASA_RULES.chipOnLeave ? (isStaffM(m) ? ' / スタッフ共通 残り ' : ' / 残り ') + chipsOf(m) : '') });
+      return { present: presentList(), name: m.name, no: Number(m.no), bounty: Number(m.bounty) || 0, chips: chipsOf(m), staffShared: isStaffM(m) };
 
     case 'chip': // スタッフ：チップを預かる（＋）／払い出す（−）
       needStaff();
       m = needMember(byNo(req.no));
       var a = Math.round(Number(req.amount));
       if (!a || !isFinite(a)) throw new Error('数を入れてください');
-      var next = (Number(m.chips) || 0) + a;
-      if (next < 0) throw new Error('残りが足りません（残り ' + (Number(m.chips) || 0) + '）');
-      m.chips = next;
+      var next = addChips(m, a);
       db.save(d);
-      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: a > 0 ? '預かり' : '払い出し', amount: a, note: '残り ' + next });
+      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: a > 0 ? '預かり' : '払い出し', amount: a, note: (isStaffM(m) ? 'スタッフ共通 残り ' : '残り ') + next });
       return staffView(m);
 
     case 'bounty': // スタッフ：Ring Bounty を足す（＋）／引く（−）
@@ -300,6 +320,36 @@ function casaHandle(req, db, ctx) {
       db.save(d);
       db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: 'Bounty', amount: b, note: '合計 ' + nb });
       return staffView(m);
+
+    case 'staffBoard': // スタッフ管理：共通の残りとスタッフの一覧
+      needStaff();
+      return staffBoard();
+
+    case 'staffAdd': // スタッフ管理：会員証QRでスタッフにする（本人の預入チップは触らず取っておく。外すと戻る）
+      needStaff();
+      m = needMember(byNo(req.no));
+      if (isStaffM(m)) throw new Error('もうスタッフです');
+      m.staff = '1';
+      db.save(d);
+      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: 'スタッフ登録', amount: '', note: '' });
+      out = staffBoard(); out.added = { no: Number(m.no), name: m.name || 'ゲスト' };
+      return out;
+
+    case 'staffRemove': // スタッフ管理：スタッフから外す
+      needStaff();
+      m = needMember(byNo(req.no));
+      if (!isStaffM(m)) throw new Error('スタッフではありません');
+      m.staff = '';
+      db.save(d);
+      db.log({ at: ctx.now, staff: req.staff || '', no: m.no, type: 'スタッフ解除', amount: '', note: '' });
+      return staffBoard();
+
+    case 'staffPoolReset': // スタッフ管理：共通の残りを最初の数（50,000）に戻す
+      needStaff();
+      var before = pool();
+      db.setPool(CASA_RULES.staffPoolStart);
+      db.log({ at: ctx.now, staff: req.staff || '', no: 0, type: 'スタッフ共通', amount: CASA_RULES.staffPoolStart - before, note: before + ' → ' + CASA_RULES.staffPoolStart + ' に戻した' });
+      return staffBoard();
   }
   throw new Error('不明な操作です');
 }
