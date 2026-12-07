@@ -16,7 +16,7 @@
   <button class="gold" id="loginBtn" style="flex:none;padding:0 22px">ログイン</button>
 </div>
 </div>
-<div id="meBar" class="mebar" hidden><span>スタッフ <b id="meName"></b></span><button class="ghost" id="logoutBtn">ログアウト</button></div>
+<div id="meBar" class="mebar" hidden><span>スタッフ <b id="meName"></b></span><span class="mebar-r"><a class="ghost linkbtn" href="admin.html" onclick="this.href='admin.html'+location.search">スタッフ管理</a><button class="ghost" id="logoutBtn">ログアウト</button></span></div>
 
 <h2>会員を開く</h2>
 <div class="panel stack">
@@ -30,7 +30,7 @@
   <div class="panel">
     <div class="who"><span class="name" id="name"></span><span class="no" id="no"></span></div>
     <div class="tel" id="tel"></div>
-    <div class="kv" style="margin-top:12px"><span>チップ残り</span><b id="chips"></b></div>
+    <div class="kv" style="margin-top:12px"><span id="chipsLabel">チップ残り</span><b id="chips"></b></div>
     <div class="kv"><span>Ring Bounty</span><b id="bounty"></b></div>
     <div class="kv stamp-only"><span>スタンプ</span><b id="stamps"></b></div>
     <div class="kv stamp-only"><span>使える特典</span><b id="rw"></b></div>
@@ -41,12 +41,15 @@
 
   <h2>チップ</h2>
   <div class="panel stack">
-    <input id="amt" placeholder="数" inputmode="numeric">
+    <input id="amt" type="number" placeholder="数" inputmode="numeric" pattern="[0-9]*" min="1" step="1">
     <div class="row"><button class="big-btn in" id="in">預かる ＋</button><button class="big-btn out" id="outB">払い出す −</button></div>
   </div>
 
   <h2>RING BOUNTY</h2>
-  <div class="row"><button class="big-btn in" id="bPlus">＋1</button><button class="big-btn out" id="bMinus">−1</button></div>
+  <div class="panel stack">
+    <input id="bAmt" type="number" placeholder="数" inputmode="numeric" pattern="[0-9]*" min="1" step="1">
+    <div class="row"><button class="big-btn in" id="bPlus">足す ＋</button><button class="big-btn out" id="bMinus">引く −</button></div>
+  </div>
 </div>
 </div><div id="histCol" hidden>
   <h2>履歴</h2>
@@ -108,7 +111,7 @@ function drawAll() {
   sum.hidden = allTab !== 'today';
   if (allTab === 'mem') {
     box.innerHTML = all.members.length ? all.members.map(function (m) {
-      return '<div class="h m"><span class="when">No. ' + esc(m.no) + '</span><span class="ty">' + esc(m.name) + '</span><span class="num2">' + num(m.chips) + '<small>チップ</small></span><span class="num2">' + num(m.bounty) + '<small>Bounty</small></span></div>';
+      return '<div class="h m"><span class="when">No. ' + esc(m.no) + '</span><span class="ty">' + esc(m.name) + '</span><span class="num2">' + num(m.chips) + '<small>' + (m.staffShared ? 'スタッフ共通' : 'チップ') + '</small></span><span class="num2">' + num(m.bounty) + '<small>Bounty</small></span></div>';
     }).join('') : '<div class="empty">まだ会員がいません</div>';
     return;
   }
@@ -131,6 +134,7 @@ function render(v) {
   $('name').textContent = v.name || 'ゲスト'; $('no').textContent = 'No. ' + v.no;
   $('tel').textContent = v.phone || '';
   $('chips').textContent = num(v.chips);
+  $('chipsLabel').textContent = v.staffShared ? 'スタッフ共通の残り' : 'チップ残り';
   $('bounty').textContent = num(v.bounty);
   $('stamps').textContent = v.stamps + ' / ' + v.goal;
   $('rw').textContent = v.rewards.length;
@@ -158,8 +162,14 @@ function chip(sign) {
   if (!confirm((sign > 0 ? '預かる ＋' : '払い出す −') + num(a) + '\n' + (cur.name || 'ゲスト') + '（No. ' + cur.no + '）')) return;
   run({ op: 'chip', no: cur.no, amount: sign * a }, '記録しました').then(function (v) { if (v) $('amt').value = ''; });
 }
-$('bPlus').onclick = function () { run({ op: 'bounty', no: cur.no, amount: 1 }, '記録しました'); };
-$('bMinus').onclick = function () { if (confirm('Ring Bounty −1\n' + (cur.name || 'ゲスト') + '（No. ' + cur.no + '）')) run({ op: 'bounty', no: cur.no, amount: -1 }, '記録しました'); };
+function bounty(sign) {
+  var a = Math.abs(Math.round(Number($('bAmt').value)));
+  if (!a) { toast('数を入れてください', 'ng'); return; }
+  if (!confirm('Ring Bounty ' + (sign > 0 ? '＋' : '−') + num(a) + '\n' + (cur.name || 'ゲスト') + '（No. ' + cur.no + '）')) return;
+  run({ op: 'bounty', no: cur.no, amount: sign * a }, '記録しました').then(function (v) { if (v) $('bAmt').value = ''; });
+}
+$('bPlus').onclick = function () { bounty(1); };
+$('bMinus').onclick = function () { bounty(-1); };
 $('in').onclick = function () { chip(1); };
 $('outB').onclick = function () { chip(-1); };
 
